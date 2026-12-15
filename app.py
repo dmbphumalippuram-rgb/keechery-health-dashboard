@@ -289,8 +289,9 @@ def groq_call(prompt: str, _key: str) -> str:
         "Content-Type": "application/json",
         "User-Agent": "Keechery-BPHU-Surveillance/1.0",
     }
+    models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
     last_err = ""
-    for model in ("llama-3.3-70b-versatile", "llama-3.1-8b-instant"):
+    for model in models:
         r = requests.post(
             "https://api.groq.com/openai/v1/chat/completions",
             headers=headers,
@@ -626,12 +627,12 @@ with tab2:
             key = secret("GROQ_API_KEY")
             text, src = None, "Rule-based fallback"
             if key:
-                try:
-                    with st.spinner("Asking Groq (llama-3.3-70b-versatile)…"):
-                        text = groq_call(build_prompt(prio, fmonth, climate_note), key)
-                    src = "Groq llama-3.3-70b-versatile"
-                except Exception as exc:
-                    st.warning(f"Groq unavailable ({exc}); showing rule-based directive instead.")
+             try:
+                 with st.spinner("Asking Groq AI (gpt-oss-120b)…"):
+                     text, used_model = groq_call(build_prompt(prio, fmonth, climate_note), key)
+                 src = f"Groq ({used_model})"
+             except Exception as exc:
+                 st.warning(f"Groq unavailable ({exc}); showing rule-based directive instead.")
             if text is None:
                 text = rule_based_directive(prio, fmonth)
             st.session_state["directive"] = (text, src, fmonth)
@@ -640,6 +641,37 @@ with tab2:
             st.markdown(d[0])
             st.caption(f"Source: {d[1]}. Only aggregated forecast figures are sent to the AI - no patient data. "
                        "Not a substitute for the Medical Officer's judgement.")
+               # Interactive AI Epidemiology Assistant (Q&A + basic analysis on aggregated data)
+        st.divider()
+        st.subheader("💬 Ask Keechery AI (Epidemiology & Quick Analysis)")
+        st.caption("Ask questions about your 3-year trends, next-month forecasts, or field actions. Only aggregated block numbers are shared—never patient names.")
+        user_q = st.text_input(
+            "Ask a question",
+            placeholder="e.g., Compare this year's Dengue trend with last year and list top 2 priority Panchayats for source reduction.",
+            key="keechery_ai_q"
+        )
+        if st.button("Ask AI", key="ask_ai_btn", disabled=not user_q.strip()):
+            gkey = secret("GROQ_API_KEY")
+            if not gkey:
+                st.warning("Add GROQ_API_KEY in Streamlit Secrets to enable interactive AI Q&A.")
+            else:
+                yoy_ctx = yoy.to_csv(index=False)
+                fc_ctx = fc[["panchayat", "disease", "last_month_cases", "predicted_cases", "threshold", "outbreak_prob_pct", "risk_level"]].head(20).to_csv(index=False)
+                qa_prompt = (
+                    f"Keechery Health Block (Ernakulam) Aggregated Data:\n"
+                    f"1) Multi-Year Summary (CSV):\n{yoy_ctx}\n"
+                    f"2) Next-Month Forecast Top Rows (CSV):\n{fc_ctx}\n"
+                    f"{climate_note}\n\n"
+                    f"User Question: {user_q.strip()}\n"
+                    "Answer accurately using ONLY the numbers above. Show exact calculations if comparing years/units, and keep it concise and actionable."
+                )
+                try:
+                    with st.spinner("Analyzing Keechery surveillance data..."):
+                        ans, used_model = groq_call(qa_prompt, gkey)
+                    st.markdown(ans)
+                    st.caption(f"Answered by Groq ({used_model})")
+                except Exception as exc:
+                    st.error(f"AI request failed ({exc}).")
 
 # =========================================================================== #
 # TAB 3 - IHIP upload & cleaner
