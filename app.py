@@ -282,7 +282,7 @@ def rule_based_directive(rows: pd.DataFrame, month: str) -> str:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def groq_call(prompt: str, _key: str) -> str:
+def groq_call(prompt: str, _key: str) -> tuple[str, str]:
     import requests
     headers = {
         "Authorization": f"Bearer {_key.strip()}",
@@ -307,7 +307,7 @@ def groq_call(prompt: str, _key: str) -> str:
             timeout=30,
         )
         if r.ok:
-            return r.json()["choices"][0]["message"]["content"].strip()
+            return r.json()["choices"][0]["message"]["content"].strip(), model
         try:
             detail = r.json().get("error", {}).get("message", r.text[:200])
         except Exception:
