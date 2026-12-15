@@ -284,13 +284,37 @@ def rule_based_directive(rows: pd.DataFrame, month: str) -> str:
 @st.cache_data(ttl=3600, show_spinner=False)
 def groq_call(prompt: str, _key: str) -> str:
     import requests
-    r = requests.post("https://api.groq.com/openai/v1/chat/completions",
-                      headers={"Authorization": f"Bearer {_key}", "Content-Type": "application/json"},
-                      json={"model": "llama-3.3-70b-versatile", "temperature": 0.2, "max_tokens": 800,
-                            "messages": [{"role": "system", "content": SYSTEM_PROMPT},
-                                         {"role": "user", "content": prompt}]}, timeout=30)
-    r.raise_for_status()
-    return r.json()["choices"][0]["message"]["content"].strip()
+    headers = {
+        "Authorization": f"Bearer {_key.strip()}",
+        "Content-Type": "application/json",
+        "User-Agent": "Keechery-BPHU-Surveillance/1.0",
+    }
+    last_err = ""
+    for model in ("llama-3.3-70b-versatile", "llama-3.1-8b-instant"):
+        r = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers=headers,
+            json={
+                "model": model,
+                "temperature": 0.2,
+                "max_tokens": 800,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": prompt},
+                ],
+            },
+            timeout=30,
+        )
+        if r.ok:
+            return r.json()["choices"][0]["message"]["content"].strip()
+        try:
+            detail = r.json().get("error", {}).get("message", r.text[:200])
+        except Exception:
+            detail = r.text[:200]
+        last_err = f"HTTP {r.status_code} ({model}): {detail}"
+        if r.status_code == 401:
+            break
+    raise RuntimeError(last_err)
 
 
 def build_prompt(rows: pd.DataFrame, month: str, climate_note: str) -> str:
@@ -607,7 +631,7 @@ with tab2:
                         text = groq_call(build_prompt(prio, fmonth, climate_note), key)
                     src = "Groq llama-3.3-70b-versatile"
                 except Exception as exc:
-                    st.warning(f"Groq unavailable ({type(exc).__name__}); showing rule-based directive instead.")
+                    st.warning(f"Groq unavailable ({exc}); showing rule-based directive instead.")
             if text is None:
                 text = rule_based_directive(prio, fmonth)
             st.session_state["directive"] = (text, src, fmonth)
